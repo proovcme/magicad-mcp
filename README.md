@@ -19,6 +19,8 @@ $server = (Resolve-Path .\.venv\Scripts\magicad-mcp.exe).Path
 codex mcp add magicad -- $server
 ```
 
+For spatial searches, set `tool_timeout_sec = 210` in the existing `[mcp_servers.magicad]` section of `~/.codex/config.toml`. Keep the registered `command` entry. The spatial worker can run for 180 seconds, so the [default Codex timeout](https://developers.openai.com/codex/mcp/) can end a call early. Check the effective setting with `codex mcp get magicad`.
+
 Open a new Codex session. For another stdio client, use the absolute path of `magicad-mcp.exe` as its command, with no arguments. Reinstall after an update with `.\.venv\Scripts\python.exe -m pip install --upgrade .`.
 
 The default AutoCAD ProgID is `AutoCAD.Application.24.3`. To test a different release, set `MAGICAD_ACAD_PROGID` in the server environment. The server attaches to a running instance. It cannot pick a different instance with the same ProgID. Check the returned PID and drawing before proceeding.
@@ -85,7 +87,7 @@ The stdio server runs locally. The MCP client can pass results including paths a
 
 Only one MagiCAD MCP worker can use AutoCAD at a time in a Windows session. Other plugins and scripts do not share that lock. Avoid concurrent automation, switching documents or changing the drawing during a scan. An interrupted scan fails without returning partial totals.
 
-If AutoCAD is busy, dismiss outstanding dialogs or finish the active command. A worker times out after 60 seconds. After a timeout, inspect AutoCAD and re-read affected properties before attempting any further edit. A model with no typed interfaces may contain proxy graphics, or MagiCAD may be unloaded.
+If AutoCAD is busy, dismiss outstanding dialogs or finish the active command. The worker timeout is 180 seconds for spatial queries and 60 seconds for other calls. After a timeout, inspect AutoCAD and re-read affected properties before attempting any further edit. A model with no typed interfaces may contain proxy graphics, or MagiCAD may be unloaded.
 
 ## Development
 
