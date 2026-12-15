@@ -137,6 +137,20 @@ class ChangeTests(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "nt", "Local fixed Windows drive needed")
 class CopyTests(unittest.TestCase):
+    def test_canonical_copy_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            alias = root / "directory with spaces"
+            alias.mkdir()
+            drawing = root / "a.dwg"
+            project = root / "p.epj"
+            for f in (drawing, project, project.with_suffix(".qpd")):
+                f.write_bytes(b"synthetic")
+            with patch.dict(os.environ, LOCALAPPDATA=str(alias / "..")):
+                meta = sandbox.prepare(drawing, project)
+                self.assertEqual(Path(meta["dwg"]), Path(meta["dwg"]).resolve(strict=True))
+                sandbox.validate_copy(meta["dwg"], meta["epj"])
+
     def test_sandbox(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LOCALAPPDATA=tmp):
             src = Path(tmp) / "source.dwg"

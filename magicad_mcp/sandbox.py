@@ -52,6 +52,9 @@ def prepare(dwg, epj):
         files.append(local_file(project.with_suffix(".lin"), {".lin"}))
     folder = home() / uuid.uuid4().hex
     folder.mkdir(parents=True, exist_ok=False)
+    # Windows TEMP / LOCALAPPDATA can use an 8.3 alias for the user profile.
+    # Store canonical paths just like local_file() will return on validation.
+    folder = folder.resolve(strict=True)
     hashes = {}
     created = []
     try:
@@ -93,8 +96,8 @@ def validate_copy(dwg, project):
     info = json.loads((folder / "copy.json").read_text(encoding="utf-8"))
     epj = local_file(project, {".epj"})
     if (
-        path != Path(info["dwg"])
-        or epj != Path(info["epj"])
+        path != Path(info["dwg"]).resolve(strict=True)
+        or epj != Path(info["epj"]).resolve(strict=True)
         or epj.parent != folder
         or path == Path(info["source"])
         or path.name not in info["hashes"]

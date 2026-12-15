@@ -2,6 +2,7 @@
 
 import os
 import re
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -30,6 +31,20 @@ def identity(app):
 
 
 def status():
+    # During UI transitions pywin32 can briefly report a missing Count or
+    # FullName property. Retry just the status read, never an edit.
+    for delay in (0.15, 0.4, None):
+        try:
+            return _read_status()
+        except AttributeError as exc:
+            if delay is None:
+                raise RuntimeError(
+                    "AutoCAD is not ready. Check open dialogs and retry status."
+                ) from exc
+            time.sleep(delay)
+
+
+def _read_status():
     app = connect()
     state = {
         "pid": identity(app),
