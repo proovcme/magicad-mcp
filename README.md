@@ -73,7 +73,9 @@ By default, drawing edits are disabled. The copy tool can create files even when
 
 The stdio server runs locally. The MCP client can pass results including paths and model properties to its model provider. Use the client under your project’s data policy. File checks help prevent accidental edits and assume a trusted Windows user and local filesystem.
 
-If AutoCAD is busy, dismiss outstanding dialogs or finish the active command. Avoid changing the drawing during a scan. A worker times out after 60 seconds. After a timeout, inspect AutoCAD and re-read affected properties before attempting any further edit. A model with no typed interfaces may contain proxy graphics, or MagiCAD may be unloaded.
+Only one MagiCAD MCP worker can use AutoCAD at a time in a Windows session. Other plugins and scripts do not share that lock. Avoid concurrent automation, switching documents or changing the drawing during a scan. An interrupted scan fails without returning partial totals.
+
+If AutoCAD is busy, dismiss outstanding dialogs or finish the active command. A worker times out after 60 seconds. After a timeout, inspect AutoCAD and re-read affected properties before attempting any further edit. A model with no typed interfaces may contain proxy graphics, or MagiCAD may be unloaded.
 
 ## Development
 

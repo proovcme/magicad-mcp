@@ -30,6 +30,12 @@ def identity(app):
     return win32process.GetWindowThreadProcessId(app.HWND)[1]
 
 
+def collection_size(collection):
+    # Dynamic IDispatch wrappers sometimes fail to resolve Count during startup.
+    raw = collection._oleobj_
+    return fetch(raw, raw.GetIDsOfNames("Count"))
+
+
 def status():
     # During UI transitions pywin32 can briefly report a missing Count or
     # FullName property. Retry just the status read, never an edit.
@@ -51,7 +57,7 @@ def _read_status():
         "progid": PROGID,
         "autocad": app.Version,
         "idle": bool(app.GetAcadState().IsQuiescent),
-        "documents": app.Documents.Count,
+        "documents": collection_size(app.Documents),
     }
     if not state["idle"] or not state["documents"]:
         return state
@@ -60,7 +66,7 @@ def _read_status():
         dwg=doc.FullName,
         read_only=doc.ReadOnly,
         layout=doc.GetVariable("CTAB"),
-        model_entries=doc.ModelSpace.Count,
+        model_entries=collection_size(doc.ModelSpace),
         insunits=doc.GetVariable("INSUNITS"),
         dbmod=doc.GetVariable("DBMOD"),
     )
@@ -123,21 +129,22 @@ class Model:
         self.guard()
         self.doc = self.app.ActiveDocument
         self.space = self.doc.ModelSpace
-        self.size = self.space.Count
+        self.size = collection_size(self.space)
         self.ids = {}
 
     def guard(self):
         if (
             identity(self.app) != self.pid
             or not self.app.GetAcadState().IsQuiescent
-            or not self.app.Documents.Count
+            or not collection_size(self.app.Documents)
         ):
             raise RuntimeError("AutoCAD PID mismatch, no open drawing or AutoCAD is busy")
         current = self.app.ActiveDocument
         if Path(current.FullName) != self.path or current.GetVariable("CMDACTIVE") != 0:
             raise RuntimeError("Active drawing changed or command in progress")
         if hasattr(self, "space") and (
-            self.space.ObjectID != current.ModelSpace.ObjectID or self.space.Count != self.size
+            self.space.ObjectID != current.ModelSpace.ObjectID
+            or collection_size(self.space) != self.size
         ):
             raise RuntimeError("Model changed during request. Inspect again")
 
@@ -210,15 +217,26 @@ class Model:
 
     def scan(self):
         # IEnumVARIANT.Next avoids creating thousands of dynamic Python COM wrappers.
+        if not self.size:
+            return
         enum = self.space._oleobj_.Invoke(-4, 0, 3, True).QueryInterface(pythoncom.IID_IEnumVARIANT)
         total = 0
-        while batch := enum.Next(128):
+        while total < self.size:
             self.guard()
+            wanted = min(128, self.size - total)
+            try:
+                batch = enum.Next(wanted)
+            except pywintypes.com_error as exc:
+                raise RuntimeError(
+                    f"AutoCAD interrupted scan at {total}/{self.size} ({exc.hresult}). "
+                    "No partial totals returned. Check AutoCAD and stop concurrent automation."
+                ) from exc
+            if len(batch) != wanted:
+                raise RuntimeError(f"Incomplete scan ({total + len(batch)} / {self.size})")
             for raw in batch:
                 total += 1
                 yield raw, typename(raw)
-        if total != self.size:
-            raise RuntimeError(f"Incomplete scan ({total} / {self.size})")
+        self.guard()
 
     def inventory(self):
         kinds = Counter()

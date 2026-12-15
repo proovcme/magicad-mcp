@@ -2,6 +2,9 @@
 
 import os
 import unittest
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import Mock, call, patch
 
 
 class Entity:
@@ -18,6 +21,52 @@ class Entity:
 
     def Invoke(self, key, *_args):
         return self.data[key]
+
+
+@unittest.skipUnless(os.name == "nt", "pywin32 required")
+class ScanTests(unittest.TestCase):
+    def setUp(self):
+        from magicad_mcp.cad import Model
+
+        self.m = Model.__new__(Model)
+        self.m.size = 129
+        self.m.guard = Mock()
+        self.m.space = Mock()
+        self.next = self.m.space._oleobj_.Invoke.return_value.QueryInterface.return_value.Next
+
+    @patch("magicad_mcp.cad.typename", return_value="IAcadLine")
+    def test_exact_batch_size(self, _typename):
+        self.next.side_effect = [tuple(range(128)), (128,)]
+        self.assertEqual([obj for obj, _ in self.m.scan()], list(range(129)))
+        self.assertEqual(self.next.call_args_list, [call(128), call(1)])
+
+    def test_empty_model(self):
+        self.m.size = 0
+        self.assertEqual(list(self.m.scan()), [])
+        self.m.space._oleobj_.Invoke.assert_not_called()
+
+    @patch("magicad_mcp.cad.typename", return_value="IAcadLine")
+    def test_interrupted_scan(self, _typename):
+        import pywintypes
+
+        for last in [(), pywintypes.com_error(-2147467259, "test failure", None, None)]:
+            self.next.side_effect = [tuple(range(128)), last]
+            with self.assertRaisesRegex(RuntimeError, r"scan"):
+                self.m.inventory()
+
+    def test_session_lock(self):
+        from magicad_mcp.worker import cad_session
+
+        name = "Local\\MagiCAD-MCP-test-" + uuid.uuid4().hex
+
+        def claim():
+            with cad_session(name):
+                return True
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with cad_session(name), self.assertRaisesRegex(RuntimeError, "Another MagiCAD MCP"):
+                pool.submit(claim).result(timeout=3)
+            self.assertTrue(pool.submit(claim).result(timeout=3))
 
 
 @unittest.skipUnless(os.name == "nt", "pywin32 required")

@@ -2,6 +2,29 @@
 
 import json
 import sys
+from contextlib import contextmanager
+
+
+@contextmanager
+def cad_session(name=r"Local\MagiCAD-MCP-AutoCAD"):
+    """Keep independent stdio clients from driving AutoCAD concurrently."""
+    import win32event
+
+    mutex = win32event.CreateMutex(None, False, name)
+    try:
+        state = win32event.WaitForSingleObject(mutex, 0)
+        if state == win32event.WAIT_TIMEOUT:
+            raise RuntimeError("Another MagiCAD MCP request is active. Wait for it to finish.")
+        if state not in (win32event.WAIT_OBJECT_0, win32event.WAIT_ABANDONED):
+            raise RuntimeError("Unable to acquire the AutoCAD session lock")
+        try:
+            if state == win32event.WAIT_ABANDONED:
+                raise RuntimeError("Previous worker stopped unexpectedly. Inspect AutoCAD first.")
+            yield
+        finally:
+            win32event.ReleaseMutex(mutex)
+    finally:
+        mutex.Close()
 
 
 def run(op, args):
@@ -9,6 +32,11 @@ def run(op, args):
         from .sandbox import prepare
 
         return prepare(**args)
+    with cad_session():
+        return _autocad(op, args)
+
+
+def _autocad(op, args):
     from .cad import Model, status
     from .edit import edit_box
 
