@@ -1,12 +1,8 @@
 """Compare two sets of exported MagiCAD rows without touching AutoCAD."""
 
-import re
 from collections import Counter, defaultdict
 
-from .policy import normalize_handle, validate_fields
-
-# Compressed IFC identifiers use a case-sensitive 64-character alphabet.
-GUID = re.compile(r"[0-3][0-9A-Za-z_$]{21}")
+from .policy import normalize_handle, valid_guid, validate_fields
 
 
 def _index(rows, side, issues):
@@ -18,7 +14,7 @@ def _index(rows, side, issues):
             raise ValueError(f"Repeated handle in {side}. Check for overlapping pages.")
         handles.add(handle)
         guid = row["properties"].get("IFCGuid")
-        if not isinstance(guid, str) or not GUID.fullmatch(guid) or guid == "0" * 22:
+        if not valid_guid(guid):
             issues.append({"status": "invalid_guid", "side": side, "handle": handle})
         else:
             index[guid].append(row)

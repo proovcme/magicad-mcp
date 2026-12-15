@@ -43,8 +43,15 @@ def _autocad(op, args):
     if op == "status":
         return status()
     model = Model(args.pop("pid"), args.pop("dwg"))
-    if op == "edit":
+    if op == "project":
+        from .project import check_project
+
+        result = check_project(model, **args)
+    elif op == "edit":
         result = edit_box(model, **args)
+        if result["applied"]:
+            # edit_box verified identity, value and guard after the only write.
+            return dict(pid=model.pid, dwg=str(model.path), **result)
     else:
         func = {
             "inventory": model.inventory,

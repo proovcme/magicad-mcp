@@ -68,7 +68,7 @@ class ChangeTests(unittest.TestCase):
         self.p = Path("example.dwg")
         self.obj = SimpleNamespace(
             Handle="ABC",
-            IFCGuid="sample-guid",
+            IFCGuid="0AAAAAAAAAAAAAAAAAAAAA",
             WidthB="440 mm",
             Layer="test",
             ProjectFilePathName="example.epj",
@@ -88,11 +88,52 @@ class ChangeTests(unittest.TestCase):
         self.args = {
             "model": self.model,
             "handle": "ABC",
-            "guid": "sample-guid",
+            "guid": "0AAAAAAAAAAAAAAAAAAAAA",
             "field": "WidthB",
             "expected": "440 mm",
             "value": "450",
         }
+
+    def test_invalid_guid_even_if_identical(self):
+        for v in ("0" * 22, "4" + "a" * 21, "A", " ", None):
+            self.obj.IFCGuid = v
+            with self.assertRaises(ValueError):
+                edit_box(**{**self.args, "guid": v})
+
+    @patch.dict(os.environ, MAGICAD_ALLOW_COPY_EDITS="1")
+    def test_setter_error_after_commit(self):
+        class ComObject:
+            writes = 0
+            value = "440 mm"
+
+            @property
+            def WidthB(self):
+                return self.value
+
+            @WidthB.setter
+            def WidthB(self, value):
+                self.value = value
+                self.writes += 1
+                raise RuntimeError("after commit")
+
+        obj = ComObject()
+        obj.__dict__.update(vars(self.obj))
+        self.obj = obj
+        with patch("magicad_mcp.edit.validate_copy"):
+            r = edit_box(**self.args, apply=True)
+        self.assertTrue(r["applied"])
+        self.assertIn("warning", r)
+        self.assertEqual(obj.writes, 1)
+
+    @patch.dict(os.environ, MAGICAD_ALLOW_COPY_EDITS="1")
+    def test_retry_read_only(self):
+        from unittest.mock import Mock
+
+        self.model.refresh_after_write = Mock(side_effect=[RuntimeError("busy"), None])
+        with patch("magicad_mcp.edit.validate_copy"), patch("magicad_mcp.edit.time.sleep"):
+            r = edit_box(**self.args, apply=True)
+        self.assertTrue(r["applied"])
+        self.assertEqual(self.model.refresh_after_write.call_count, 2)
 
     def test_preview(self):
         self.assertFalse(edit_box(**self.args)["applied"])
@@ -182,7 +223,8 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         async with stdio_client(config) as (r, w), ClientSession(r, w) as session:
             await session.initialize()
             tools = {t.name: t for t in (await session.list_tools()).tools}
-            self.assertEqual(len(tools), 9)
+            self.assertEqual(len(tools), 10)
+            self.assertTrue(tools["magicad_check_project"].annotations.readOnlyHint)
             self.assertTrue(tools["magicad_find"].annotations.readOnlyHint)
             self.assertIn("bounds", tools["magicad_find"].inputSchema["properties"])
             self.assertTrue(tools["magicad_compare"].annotations.readOnlyHint)

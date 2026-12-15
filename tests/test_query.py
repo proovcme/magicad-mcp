@@ -124,10 +124,10 @@ class QueryTests(unittest.TestCase):
         page = self.m.query(interfaces=["IMCDuct"], fields=["WidthB"])
         self.assertEqual(page["items"][0]["properties"]["_unavailable"], ["WidthB"])
 
-    @patch("magicad_mcp.cad.win.Dispatch")
+    @patch("magicad_mcp.cad.Model.bounding_box")
     def test_bounds_for_page_only(self, dispatch):
         box = ((0, 0, 0), (1, 1, 1))
-        dispatch.return_value.GetBoundingBox.return_value = box
+        dispatch.return_value = box
         result = self.m.query(fields=["WidthB"], bounds=True, offset=1, limit=1)
         self.assertEqual(result["items"][0]["bounds_wcs"], box)
         dispatch.assert_called_once()
@@ -136,3 +136,65 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(dispatch.call_count, 5)
         self.assertEqual(result["matched_objects"], 5)
         self.assertNotIn("bounds_wcs", self.m.query(fields=["WidthB"])["items"][0])
+
+    def test_null_blank_and_zero(self):
+        rows = [
+            (Entity(str(i + 1), "SA", v), "IMCDistributionBox")
+            for i, v in enumerate((None, "", " ", 0, 42))
+        ]
+        self.m.scan = lambda: iter(rows)
+        page = self.m.query(interfaces=["IMCDistributionBox"], group_by=["WidthB"])
+        self.assertEqual(page["matched_objects"], 2)
+        self.assertEqual(page["skipped_missing_property"], 3)
+        self.assertEqual([x["values"]["WidthB"] for x in page["items"]], [0, 42])
+
+    def test_skip_counts_with_filters(self):
+        rows = [(Entity(h, None, None), "IMCDistributionBox") for h in "ABC"]
+        rows[0][0].data["Layer"] = "Other"
+        self.m.scan = lambda: iter(rows)
+        self.m.bounding_box = Mock(side_effect=[((0, 0, 0), (1, 1, 1)), ((10, 20, 0), (11, 21, 0))])
+        page = self.m.query(
+            interfaces=["IMCDistributionBox"],
+            system="SA",
+            layer="Duct",
+            rect=[0, 0, 2, 2],
+            group_by=["WidthB"],
+        )
+        self.assertEqual(page["matched_objects"], 0)
+        self.assertEqual(page["skipped_missing_property"], 1)
+
+    def test_direct_bounds(self):
+        r = Mock()
+        r.GetIDsOfNames.return_value = 15
+        r.InvokeTypes.return_value = ((0, 0, 0), (1, 1, 1))
+        for _ in range(2):
+            self.assertEqual(self.m.bounding_box(r, "IMCA"), r.InvokeTypes.return_value)
+        r.GetIDsOfNames.assert_called_once_with("GetBoundingBox")
+        self.assertEqual(r.InvokeTypes.call_count, 2)
+
+    def test_refresh_size_only_on_write(self):
+        from pathlib import Path
+
+        from magicad_mcp.cad import Model
+
+        m = Model.__new__(Model)
+        m.pid = 9
+        m.path = Path("test.dwg")
+        m.size = 5
+        m.app = Mock()
+        d = m.app.ActiveDocument
+        d.FullName = str(m.path)
+        d.GetVariable.return_value = 0
+        m.space = d.ModelSpace
+        with (
+            patch("magicad_mcp.cad.identity", return_value=9),
+            patch("magicad_mcp.cad.collection_size", return_value=6),
+        ):
+            with self.assertRaises(RuntimeError):
+                m.guard()
+            m.refresh_after_write()
+            m.guard()
+            self.assertEqual(m.size, 6)
+            d.FullName = "other.dwg"
+            with self.assertRaises(RuntimeError):
+                m.refresh_after_write()

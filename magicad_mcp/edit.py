@@ -1,9 +1,10 @@
 """A single compare-and-set on a sandbox object. No implicit Save/Close/Undo."""
 
 import os
+import time
 from pathlib import Path
 
-from .policy import normalize_change
+from .policy import normalize_change, valid_guid
 from .sandbox import validate_copy
 
 
@@ -15,7 +16,7 @@ def edit_box(model, handle, guid, field, expected, value, apply=False):
     model.guard()
     obj, api = model.entity(handle)
     target = normalize_change(api, field, value)
-    if not guid or obj.IFCGuid != guid:
+    if not valid_guid(guid) or obj.IFCGuid != guid:
         raise ValueError("IFC GUID mismatch")
     old = getattr(obj, field)
     if old != expected:
@@ -45,15 +46,33 @@ def edit_box(model, handle, guid, field, expected, value, apply=False):
         raise RuntimeError("Object changed since preflight")
     if target == old:
         return dict(result, after=old)
+    error = None
     try:
         setattr(obj, field, target)
-        model.guard()
-        check, kind = model.entity(handle)
-        actual = getattr(check, field)
-        if kind != api or check.IFCGuid != guid or actual != target:
-            raise RuntimeError(f"Readback differs: {actual!r}")
-    except Exception as exc:
-        raise RuntimeError(
-            f"Possible partial edit. Inspect the copy before retrying. {exc}"
-        ) from exc
-    return dict(result, applied=True, after=actual)
+    except Exception as exc:  # noqa: BLE001 - COM may raise after committing a write
+        # A COM setter can fail after applying its value. Never replay a write.
+        error = exc
+    for delay in (0, 0.15, 0.4):
+        if delay:
+            time.sleep(delay)
+        try:
+            refresh = getattr(model, "refresh_after_write", model.guard)
+            refresh()
+            check, kind = model.entity(handle)
+            if (
+                kind != api
+                or check.IFCGuid != guid
+                or Path(check.Document.FullName) != model.path
+                or check.Handle != result["handle"]
+            ):
+                raise RuntimeError("Identity changed during readback")
+            actual = getattr(check, field)
+            if actual != target:
+                raise RuntimeError(f"Readback differs: {actual!r}")
+            model.guard()
+            if error is not None:
+                result["warning"] = "Setter raised, but the new value was verified by readback."
+            return dict(result, applied=True, after=actual)
+        except Exception as exc:  # noqa: BLE001 - COM may raise after committing a write
+            last = exc
+    raise RuntimeError(f"Write not verified. Inspect the copy before retrying. {last}") from last

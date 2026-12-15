@@ -119,6 +119,10 @@ def fetch(dispatch, dispid):
     return dispatch.Invoke(dispid, 0, pythoncom.DISPATCH_PROPERTYGET, True)
 
 
+def missing(value):
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 class Model:
     def __init__(self, pid, dwg):
         self.app = connect()
@@ -132,7 +136,7 @@ class Model:
         self.size = collection_size(self.space)
         self.ids = {}
 
-    def guard(self):
+    def guard(self, *, after_write=False):
         if (
             identity(self.app) != self.pid
             or not self.app.GetAcadState().IsQuiescent
@@ -142,11 +146,29 @@ class Model:
         current = self.app.ActiveDocument
         if Path(current.FullName) != self.path or current.GetVariable("CMDACTIVE") != 0:
             raise RuntimeError("Active drawing changed or command in progress")
-        if hasattr(self, "space") and (
-            self.space.ObjectID != current.ModelSpace.ObjectID
-            or collection_size(self.space) != self.size
-        ):
-            raise RuntimeError("Model changed during request. Inspect again")
+        if hasattr(self, "space"):
+            if self.space.ObjectID != current.ModelSpace.ObjectID:
+                raise RuntimeError("Model space changed during request")
+            size = collection_size(self.space)
+            if after_write:
+                # A native edit can regenerate dependent entities. Recheck target separately.
+                self.size = size
+            elif size != self.size:
+                raise RuntimeError("Model changed during request. Inspect again")
+
+    def refresh_after_write(self):
+        self.guard(after_write=True)
+
+    def bounding_box(self, raw, api):
+        # Direct IDispatch avoids late-bound wrapper/type library setup per scanned entity.
+        if not hasattr(self, "_bounds_ids"):
+            self._bounds_ids = {}
+        if api not in self._bounds_ids:
+            self._bounds_ids[api] = raw.GetIDsOfNames("GetBoundingBox")
+        out = (pythoncom.VT_BYREF | pythoncom.VT_VARIANT, pythoncom.PARAMFLAG_FOUT)
+        return raw.InvokeTypes(
+            self._bounds_ids[api], 0, pythoncom.DISPATCH_METHOD, (pythoncom.VT_VOID, 0), (out, out)
+        )
 
     def entity(self, handle):
         h = normalize_handle(handle)
@@ -291,23 +313,23 @@ class Model:
         for raw, api in self.scan():
             if not api.startswith("IMC") or (interfaces and api not in interfaces):
                 continue
+            if layer and layer.casefold() not in fetch(raw, raw.GetIDsOfNames("Layer")).casefold():
+                continue
+            box = self.bounding_box(raw, api) if rect is not None else None
+            if rect is not None and not overlaps(rect, box):
+                continue
             if system is not None:
                 code = self.values(raw, api, ["SystemUserCode"]).get("SystemUserCode")
-                if code is None:
+                if missing(code) or not isinstance(code, str):
                     rejected += 1
                     continue
                 if code.casefold() != system.casefold():
                     continue
-            if layer and layer.casefold() not in fetch(raw, raw.GetIDsOfNames("Layer")).casefold():
-                continue
-            box = win.Dispatch(raw).GetBoundingBox() if rect is not None else None
-            if rect is not None and not overlaps(rect, box):
-                continue
             matches += 1
             if group_by:
                 vals = self.values(raw, api, group_by)
                 group = tuple(vals.get(k) for k in group_by)
-                if "_unavailable" in vals:
+                if "_unavailable" in vals or any(missing(v) for v in group):
                     rejected += 1
                     matches -= 1
                     continue
@@ -325,7 +347,7 @@ class Model:
                 )
                 if bounds:
                     if box is None:
-                        box = win.Dispatch(raw).GetBoundingBox()
+                        box = self.bounding_box(raw, api)
                     rows[-1]["bounds_wcs"] = box
         if group_by:
             rows = [

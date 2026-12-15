@@ -46,7 +46,7 @@ def invoke(op, args):
                 input=json.dumps([op, args]).encode(),
                 capture_output=True,
                 check=False,
-                timeout=60,
+                timeout=180 if op == "query" and args.get("rect") is not None else 60,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except subprocess.TimeoutExpired as e:
@@ -97,6 +97,15 @@ async def magicad_read(
 
 
 @mcp.tool(annotations=READ)
+async def magicad_check_project(
+    pid: int, dwg: str, handles: NAMES, expected_epj: str, expected_storey: str | None = None
+) -> dict:
+    """Check reported EPJ path and optional exact storey on 1–40 handles. Repeat after reopen.
+    No project selection, file access through reported paths, or permission to write."""
+    return await call("project", locals())
+
+
+@mcp.tool(annotations=READ)
 async def magicad_find(
     pid: int,
     dwg: str,
@@ -127,7 +136,7 @@ async def magicad_schedule(
     offset: OFFSET = 0,
     limit: LIMIT = 30,
 ) -> dict:
-    """Count matching objects grouped by 1–6 exact property names. Unavailable properties are
+    """Count matching objects grouped by 1–6 exact property names. Unavailable, null and blank keys are
     counted separately. Example IMCDistributionBox with WidthB, HeightB, LengthBV. No deduplication."""
     return await call("query", locals())
 

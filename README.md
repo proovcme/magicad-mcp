@@ -48,6 +48,7 @@ Pass that object to `magicad_schedule`. Follow `next_offset` until null. Counts 
 | `magicad_schema` | Discover scalar properties for one handle. COM declarations do not guarantee runtime availability. |
 | `magicad_find` | Filter by exact interface, system code, layer substring, or XY rectangle in WCS. |
 | `magicad_compare` | Compare two exports offline by IFCGuid and flag missing fields or ambiguous identities. |
+| `magicad_check_project` | Check reported EPJ and optional storey for 1–40 handles. Repeat after reopening. Empty or unavailable paths need investigation. No file access or automatic reassignment. |
 | `magicad_read` | Read up to 40 handles. Specify exact fields or use the compact defaults. |
 | `magicad_schedule` | Group by 1–6 properties and count matching objects with sample handles. |
 | `magicad_prepare_copy` | Copy saved local DWG, EPJ, same-stem QPD and optional LIN. Verify SHA-256. |
@@ -89,3 +90,5 @@ If AutoCAD is busy, dismiss outstanding dialogs or finish the active command. A 
 ## Development
 
 Run `py -3 -m pip install -e .` inside a development environment (or use its Python executable directly). Run `python -m unittest discover -s tests -v`. The automated tests use synthetic data. They do not require AutoCAD. A live acceptance test should include a sandbox edit, independent save and reopen, re-reading the same GUID, and checking the original files' hashes.
+
+Spatial queries use direct COM bounds and a 180-second worker limit. Missing system or grouping values (including blank strings) count once per object after layer and area selection. Verify a nonzero compressed IFC GUID before editing. A write is never retried, only its readback.

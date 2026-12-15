@@ -28,6 +28,13 @@ DEFAULT = [
 ]
 FIELDS = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,80}")
 HANDLE = re.compile(r"[0-9a-fA-F]{1,16}")
+GUID = re.compile(r"[0-3][0-9A-Za-z_$]{21}")
+
+
+def valid_guid(value):
+    return isinstance(value, str) and bool(GUID.fullmatch(value)) and value != "0" * 22
+
+
 BOX = {"WidthB", "HeightB", "LengthBV"}
 TEXT = {"Description", "UserVar15"}
 
