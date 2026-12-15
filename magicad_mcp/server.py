@@ -11,7 +11,9 @@ from typing import Annotated, Literal
 import anyio
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import BaseModel, Field
+
+from .compare import compare
 
 mcp = FastMCP(
     "MagiCAD for AutoCAD",
@@ -105,9 +107,11 @@ async def magicad_find(
     fields: NAMES | None = None,
     offset: OFFSET = 0,
     limit: LIMIT = 20,
+    bounds: bool = False,
 ) -> dict:
     """Find model objects. Use exact interface names and system code, layer substring, optional WCS
-    bounds intersection [xmin,ymin,xmax,ymax]. Follow next_offset. Do not mix FCS with WCS."""
+    bounds intersection [xmin,ymin,xmax,ymax]. Follow next_offset. Set bounds for WCS boxes
+    on returned objects only. Bounds can be symbolic. Do not mix FCS with WCS."""
     return await call("query", locals())
 
 
@@ -150,6 +154,27 @@ async def magicad_edit_box(
     apply=true requires explicit user authorization, an enabled server and an active isolated copy.
     Returns readback. Does not save, size systems or verify connections."""
     return await call("edit", locals())
+
+
+class SnapshotRow(BaseModel):
+    handle: str
+    interface: str
+    properties: dict[str, str | int | float | bool | None | list[str]]
+
+
+Snapshot = Annotated[list[SnapshotRow], Field(max_length=2000)]
+
+
+@mcp.tool(annotations=READ)
+def magicad_compare(
+    before: Snapshot, after: Snapshot, fields: NAMES, offset: OFFSET = 0, limit: LIMIT = 30
+) -> dict:
+    """Compare two complete sets of find/read items offline by IFCGuid. Include IFCGuid and the
+    selected properties in both inputs. Use equivalent filters and all pages. Counts refer to
+    supplied rows only. Blank/invalid and duplicate IDs cannot establish additions or removals."""
+    return compare(
+        [x.model_dump() for x in before], [x.model_dump() for x in after], fields, offset, limit
+    )
 
 
 def main():

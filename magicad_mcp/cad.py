@@ -271,6 +271,7 @@ class Model:
         offset=0,
         limit=20,
         group_by=None,
+        bounds=False,
     ):
         if not 1 <= limit <= 100 or offset < 0:
             raise ValueError("Invalid page")
@@ -299,7 +300,8 @@ class Model:
                     continue
             if layer and layer.casefold() not in fetch(raw, raw.GetIDsOfNames("Layer")).casefold():
                 continue
-            if rect is not None and not overlaps(rect, win.Dispatch(raw).GetBoundingBox()):
+            box = win.Dispatch(raw).GetBoundingBox() if rect is not None else None
+            if rect is not None and not overlaps(rect, box):
                 continue
             matches += 1
             if group_by:
@@ -321,6 +323,10 @@ class Model:
                         "properties": self.values(raw, api, names, fields is not None),
                     }
                 )
+                if bounds:
+                    if box is None:
+                        box = win.Dispatch(raw).GetBoundingBox()
+                    rows[-1]["bounds_wcs"] = box
         if group_by:
             rows = [
                 {"values": dict(zip(group_by, key)), "count": n, "sample_handle": samples[key]}

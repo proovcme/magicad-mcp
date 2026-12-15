@@ -47,6 +47,7 @@ Pass that object to `magicad_schedule`. Follow `next_offset` until null. Counts 
 | `magicad_inventory` | Count typed interfaces, return sample handles, list generic graphics separately. |
 | `magicad_schema` | Discover scalar properties for one handle. COM declarations do not guarantee runtime availability. |
 | `magicad_find` | Filter by exact interface, system code, layer substring, or XY rectangle in WCS. |
+| `magicad_compare` | Compare two exports offline by IFCGuid and flag missing fields or ambiguous identities. |
 | `magicad_read` | Read up to 40 handles. Specify exact fields or use the compact defaults. |
 | `magicad_schedule` | Group by 1–6 properties and count matching objects with sample handles. |
 | `magicad_prepare_copy` | Copy saved local DWG, EPJ, same-stem QPD and optional LIN. Verify SHA-256. |
@@ -58,6 +59,14 @@ Pass that object to `magicad_schedule`. Follow `next_offset` until null. Counts 
 - `PositionOfPartFCS` uses the floor coordinate system. AutoCAD WCS bounding boxes may describe just a symbol or insertion point. Use the actual size properties for dimensions.
 - A distribution box may be a plenum or a pressure box. A model's product code can be a placeholder. Check the connected system, design tags and specifications.
 - `MagiComSrv.MagiCAD` reports the automation version. Entity properties come from each object's typed COM interface. No C# scripting switch, arbitrary XML, PowerShell input or separate AutoCAD MCP is needed.
+
+## Compare revisions
+
+Run `magicad_find` with equivalent filters on each drawing. Explicitly request fields such as `["IFCGuid","WidthB","LengthBV","HeightB","PositionOfPartFCS"]`. Optionally set `bounds=true` to return `bounds_wcs` on each row. Symbol bounds may differ from physical dimensions.
+
+Collect every page of `items` separately per drawing. Supply those arrays as `before` and `after` to `magicad_compare` (up to 2000 rows each). List the properties to compare in `fields`, excluding IFCGuid. Use compatible units and coordinate origins. Comparisons are exact and do not include the separate `bounds_wcs` values.
+
+The result includes an unchanged pair count and paged exceptions. Compressed IFC GUIDs are case-sensitive. Invalid identifiers are reported per row and ambiguous identifiers per GUID. Empty property strings are values. Missing properties produce `incomplete`. Duplicate handles within one input are rejected. Check for regenerated GUIDs and incomplete exports before interpreting `only_before` or `only_after` as deletions or additions.
 
 ## Editing a copy
 

@@ -1,5 +1,6 @@
 """Synthetic tests. No running AutoCAD instance or customer data required."""
 
+import json
 import os
 import sys
 import tempfile
@@ -181,8 +182,14 @@ class ProtocolTests(unittest.IsolatedAsyncioTestCase):
         async with stdio_client(config) as (r, w), ClientSession(r, w) as session:
             await session.initialize()
             tools = {t.name: t for t in (await session.list_tools()).tools}
-            self.assertEqual(len(tools), 8)
+            self.assertEqual(len(tools), 9)
             self.assertTrue(tools["magicad_find"].annotations.readOnlyHint)
+            self.assertIn("bounds", tools["magicad_find"].inputSchema["properties"])
+            self.assertTrue(tools["magicad_compare"].annotations.readOnlyHint)
+            data = {"before": [], "after": [], "fields": ["WidthB"]}
+            result = await session.call_tool("magicad_compare", data)
+            self.assertFalse(result.isError)
+            self.assertEqual(json.loads(result.content[0].text)["before_count"], 0)
             self.assertFalse(tools["magicad_edit_box"].annotations.readOnlyHint)
             self.assertFalse(
                 tools["magicad_edit_box"].inputSchema["properties"]["apply"]["default"]

@@ -123,3 +123,16 @@ class QueryTests(unittest.TestCase):
     def test_missing_fields(self):
         page = self.m.query(interfaces=["IMCDuct"], fields=["WidthB"])
         self.assertEqual(page["items"][0]["properties"]["_unavailable"], ["WidthB"])
+
+    @patch("magicad_mcp.cad.win.Dispatch")
+    def test_bounds_for_page_only(self, dispatch):
+        box = ((0, 0, 0), (1, 1, 1))
+        dispatch.return_value.GetBoundingBox.return_value = box
+        result = self.m.query(fields=["WidthB"], bounds=True, offset=1, limit=1)
+        self.assertEqual(result["items"][0]["bounds_wcs"], box)
+        dispatch.assert_called_once()
+        dispatch.reset_mock()
+        result = self.m.query(fields=["WidthB"], bounds=True, rect=[0, 0, 1, 1])
+        self.assertEqual(dispatch.call_count, 5)
+        self.assertEqual(result["matched_objects"], 5)
+        self.assertNotIn("bounds_wcs", self.m.query(fields=["WidthB"])["items"][0])
